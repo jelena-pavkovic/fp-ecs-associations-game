@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="sr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Asocijacije - Funkcionalno programiranje</title>
+    <style>
+        body {
+            margin: 0;
+            background-color: #09090b;
+            color: #f4f4f5;
+            font-family: system-ui, -apple-system, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .badge {
+            font-family: monospace;
+            font-size: 11px;
+            letter-spacing: 1.5px;
+            color: #10b981;
+            background: rgba(16, 185, 129, 0.1);
+            border: 1px solid rgba(16, 185, 129, 0.3);
+            padding: 4px 10px;
+            border-radius: 4px;
+            margin-bottom: 8px;
+        }
+
+        h1 {
+            margin: 0 0 16px 0;
+            font-size: 28px;
+            letter-spacing: -0.5px;
+        }
+
+        .canvas-box {
+            padding: 6px;
+            background-color: #1c1c21;
+            border: 1px solid #27272a;
+            border-radius: 16px;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.75);
+        }
+
+        canvas {
+            display: block;
+            background-color: #111116;
+            border-radius: 11px;
+            cursor: pointer;
+        }
+
+        .instructions {
+            margin-top: 14px;
+            font-family: monospace;
+            font-size: 12px;
+            color: #71717a;
+        }
+
+        .instructions span {
+            color: #f59e0b;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="badge">FP // ECS ENGINE</div>
+    <h1>ASOCIJACIJE</h1>
+
+    <div class="canvas-box">
+        <canvas id="gameCanvas" width="840" height="560"></canvas>
+    </div>
+
+    <div class="instructions">
+        <span>[01]</span> Izaberi pojam dole &nbsp;&rarr;&nbsp; <span>[02]</span> Poveži sa kategorijom gore
+    </div>
+
+    <script>
+        const pipe = (...fns) => (initialValue) =>
+            fns.reduce((acc, fn) => fn(acc), initialValue);
+
+        const isPointInsideRect = (px, py, rect) =>
+            px >= rect.x &&
+            px <= rect.x + rect.width &&
+            py >= rect.y &&
+            py <= rect.y + rect.height;
+
+        const getRandomSubarray = (arr, count) =>
+            [...arr].sort(() => Math.random() - 0.5).slice(0, count);
+
+        const CATEGORIES_DATA = [
+            {
+                categoryId: 'FP',
+                title: 'Funkcionalno Prog.',
+                words: ['map', 'filter', 'reduce', 'pipe', 'curry', 'pure', 'closure'],
+            },
+            {
+                categoryId: 'WEB',
+                title: 'Web Tehnologije',
+                words: ['HTML', 'CSS', 'JSON', 'Fetch', 'REST', 'Docker', 'Canvas'],
+            },
+            {
+                categoryId: 'LINUX',
+                title: 'Linux Komande',
+                words: ['grep', 'chmod', 'ls', 'sudo', 'mkdir', 'find', 'cat'],
+            },
+        ];
+
+        const createInitialState = () => {
+            const totalCategories = CATEGORIES_DATA.length;
+            const canvasWidth = 840;
+            const gap = 18;
+            const itemWidth = (canvasWidth - gap * (totalCategories + 1)) / totalCategories;
+
+            const categoryEntities = CATEGORIES_DATA.map((cat, index) => ({
+                id: `cat-${index}`,
+                type: 'CATEGORY',
+                categoryId: cat.categoryId,
+                title: cat.title,
+                isCompleted: false,
+                position: {
+                    x: gap + index * (itemWidth + gap),
+                    y: 78,
+                    width: itemWidth,
+                    height: 115,
+                },
+            }));
+
+            const allWords = CATEGORIES_DATA.flatMap((cat) =>
+                getRandomSubarray(cat.words, 3).map((word) => ({
+                    word,
+                    targetCategory: cat.categoryId,
+                }))
+            );
+            const shuffledWords = [...allWords].sort(() => Math.random() - 0.5);
+
+            const cardEntities = shuffledWords.map((item, index) => {
+                const col = index % totalCategories;
+                const row = Math.floor(index / totalCategories);
+                return {
+                    id: `card-${index}`,
+                    type: 'CARD',
+                    word: item.word,
+                    targetCategory: item.targetCategory,
+                    currentSlot: null,
+                    isSelected: false,
+                    position: {
+                        x: gap + col * (itemWidth + gap),
+                        y: 235 + row * 74,
+                        width: itemWidth,
+                        height: 56,
+                    },
+                };
+            });
+
+            return {
+                entities: [...categoryEntities, ...cardEntities],
+                lives: 3,
+                score: 0,
+                streak: 0,
+                status: 'PLAYING',
+                lastClick: null,
+            };
+        };
+
+        const inputSystem = (state) => {
+            if (!state.lastClick || state.status !== 'PLAYING') {
+                return { ...state, clickedEntity: null };
+            }
+
+            const { x, y } = state.lastClick;
+            const clickedEntity =
+                state.entities.find(
+                    (entity) =>
+                        (entity.type === 'CATEGORY' ||
+                            (entity.type === 'CARD' && entity.currentSlot === null)) &&
+                        isPointInsideRect(x, y, entity.position)
+                ) || null;
+
+            return { ...state, lastClick: null, clickedEntity };
+        };
+
+        const selectionAndPlacementSystem = (state) => {
+            const clicked = state.clickedEntity;
+            if (!clicked || state.status !== 'PLAYING') return state;
+
+            if (clicked.type === 'CARD') {
+                const updatedEntities = state.entities.map((entity) =>
+                    entity.type === 'CARD'
+                        ? { ...entity, isSelected: entity.id === clicked.id }
+                        : entity
+                );
+                return { ...state, entities: updatedEntities };
+            }
+
+            const selectedCard = state.entities.find(
+                (entity) => entity.type === 'CARD' && entity.isSelected
+            );
+            if (!selectedCard) return state;
+
+            if (selectedCard.targetCategory === clicked.categoryId) {
+                const newStreak = state.streak + 1;
+                const updatedEntities = state.entities.map((entity) =>
+                    entity.id === selectedCard.id
+                        ? { ...entity, currentSlot: clicked.categoryId, isSelected: false }
+                        : entity
+                );
+
+                return {
+                    ...state,
+                    entities: updatedEntities,
+                    score: state.score + 50 * newStreak,
+                    streak: newStreak,
+                };
+            }
+
+            const updatedEntities = state.entities.map((entity) =>
+                entity.type === 'CARD' ? { ...entity, isSelected: false } : entity
+            );
+
+            return {
+                ...state,
+                entities: updatedEntities,
+                lives: state.lives - 1,
+                streak: 0,
+            };
+        };
+
+        const categoryCompletionSystem = (state) => {
+            const updatedEntities = state.entities.map((entity) => {
+                if (entity.type !== 'CATEGORY') return entity;
+
+                const count = state.entities.filter(
+                    (item) => item.type === 'CARD' && item.currentSlot === entity.categoryId
+                ).length;
+
+                return { ...entity, isCompleted: count === 3 };
+            });
+
+            return { ...state, entities: updatedEntities };
+        };
+
+        const gameStatusSystem = (state) => {
+            if (state.lives <= 0) {
+                return { ...state, status: 'LOST' };
+            }
+
+            const completedCount = state.entities.filter(
+                (entity) => entity.type === 'CATEGORY' && entity.isCompleted
+            ).length;
+
+            if (completedCount === CATEGORIES_DATA.length) {
+                return { ...state, status: 'WON' };
+            }
+
+            return state;
+        };
+
+        const createRenderSystem = (ctx) => (state) => {
+            ctx.clearRect(0, 0, 840, 560);
+
+            ctx.fillStyle = '#18181d';
+            ctx.fillRect(0, 0, 840, 54);
+            ctx.strokeStyle = '#27272a';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(0, 0, 840, 54);
+
+            ctx.fillStyle = '#a1a1aa';
+            ctx.font = 'bold 13px monospace';
+            ctx.textAlign = 'left';
+            ctx.fillText('SCORE', 24, 32);
+
+            ctx.fillStyle = '#f4f4f5';
+            ctx.font = 'bold 16px monospace';
+            ctx.fillText(`${state.score}`, 76, 32);
+
+            if (state.streak > 0) {
+                ctx.fillStyle = '#f59e0b';
+                ctx.font = 'bold 13px monospace';
+                ctx.fillText(`COMBO x${state.streak}`, 140, 32);
+            }
+
+            ctx.textAlign = 'right';
+            ctx.fillStyle = '#a1a1aa';
+            ctx.font = 'bold 13px monospace';
+            ctx.fillText('LIVES', 735, 32);
+
+            for (let i = 0; i < 3; i++) {
+                ctx.fillStyle = i < state.lives ? '#10b981' : '#27272a';
+                ctx.fillRect(755 + i * 22, 20, 15, 14);
+            }
+
+            state.entities
+                .filter((e) => e.type === 'CATEGORY')
+                .forEach((cat) => {
+                    const { x, y, width, height } = cat.position;
+                    const foundWords = state.entities
+                        .filter((c) => c.type === 'CARD' && c.currentSlot === cat.categoryId)
+                        .map((c) => c.word);
+
+                    ctx.fillStyle = cat.isCompleted ? '#064e3b' : '#18181f';
+                    ctx.strokeStyle = cat.isCompleted ? '#10b981' : '#3f3f46';
+                    ctx.lineWidth = cat.isCompleted ? 2 : 1.5;
+                    ctx.fillRect(x, y, width, height);
+                    ctx.strokeRect(x, y, width, height);
+
+                    ctx.fillStyle = cat.isCompleted ? '#34d399' : '#71717a';
+                    ctx.font = 'bold 11px monospace';
+                    ctx.textAlign = 'right';
+                    ctx.fillText(`${foundWords.length}/3`, x + width - 12, y + 20);
+
+                    ctx.fillStyle = '#f4f4f5';
+                    ctx.font = 'bold 15px sans-serif';
+                    ctx.textAlign = 'left';
+                    ctx.fillText(cat.title, x + 12, y + 48);
+
+                    ctx.fillStyle = cat.isCompleted ? '#6ee7b7' : '#a1a1aa';
+                    ctx.font = '12px monospace';
+                    ctx.fillText(
+                        foundWords.length > 0 ? foundWords.join(' · ') : '[ čeka pojmove ]',
+                        x + 12,
+                        y + 82
+                    );
+                });
+
+            ctx.strokeStyle = '#27272a';
+            ctx.setLineDash([5, 5]);
+            ctx.beginPath();
+            ctx.moveTo(20, 214);
+            ctx.lineTo(820, 214);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            state.entities
+                .filter((e) => e.type === 'CARD' && e.currentSlot === null)
+                .forEach((card) => {
+                    const { x, y, width, height } = card.position;
+
+                    ctx.fillStyle = card.isSelected ? '#272012' : '#1c1c24';
+                    ctx.strokeStyle = card.isSelected ? '#f59e0b' : '#2e2e38';
+                    ctx.lineWidth = card.isSelected ? 2 : 1.5;
+                    ctx.fillRect(x, y, width, height);
+                    ctx.strokeRect(x, y, width, height);
+
+                    ctx.fillStyle = card.isSelected ? '#fbbf24' : '#e4e4e7';
+                    ctx.font = 'bold 14px monospace';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(card.word, x + width / 2, y + height / 2 + 5);
+                });
+
+            ctx.fillStyle = '#18181d';
+            ctx.fillRect(0, 504, 840, 56);
+            ctx.strokeStyle = '#27272a';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(0, 504, 840, 56);
+
+            const solvedCount = state.entities.filter(
+                (e) => e.type === 'CARD' && e.currentSlot !== null
+            ).length;
+            const totalCards = CATEGORIES_DATA.length * 3;
+
+            ctx.font = 'bold 13px monospace';
+            ctx.textAlign = 'left';
+
+            if (state.status === 'WON') {
+                ctx.fillStyle = '#10b981';
+                ctx.fillText('POBEDA! Klikni bilo gde za novu partiju.', 24, 536);
+            } else if (state.status === 'LOST') {
+                ctx.fillStyle = '#ef4444';
+                ctx.fillText('KRAJ IGRE! Klikni bilo gde za novu partiju.', 24, 536);
+            } else {
+                ctx.fillStyle = '#71717a';
+                ctx.fillText(`NAPREDAK: ${solvedCount} / ${totalCards}`, 24, 536);
+            }
+
+            ctx.fillStyle = '#27272a';
+            ctx.strokeStyle = '#3f3f46';
+            ctx.fillRect(680, 515, 136, 34);
+            ctx.strokeRect(680, 515, 136, 34);
+
+            ctx.fillStyle = '#f4f4f5';
+            ctx.font = 'bold 12px monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText('↻ NOVE REČI', 748, 536);
+
+            return state;
+        };
+
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = 840 * dpr;
+        canvas.height = 560 * dpr;
+        canvas.style.width = '840px';
+        canvas.style.height = '560px';
+        ctx.scale(dpr, dpr);
+
+        const renderSystem = createRenderSystem(ctx);
+
+        const updateGamePipeline = pipe(
+            inputSystem,
+            selectionAndPlacementSystem,
+            categoryCompletionSystem,
+            gameStatusSystem,
+            renderSystem
+        );
+
+        let currentState = renderSystem(createInitialState());
+
+        canvas.addEventListener('click', (event) => {
+            const rect = canvas.getBoundingClientRect();
+            const clickPos = {
+                x: event.clientX - rect.left,
+                y: event.clientY - rect.top,
+            };
+
+            if (isPointInsideRect(clickPos.x, clickPos.y, { x: 680, y: 515, width: 136, height: 34 })) {
+                currentState = renderSystem(createInitialState());
+                return;
+            }
+
+            if (currentState.status === 'WON' || currentState.status === 'LOST') {
+                currentState = renderSystem(createInitialState());
+                return;
+            }
+
+            currentState = updateGamePipeline({ ...currentState, lastClick: clickPos });
+        });
+    </script>
+</body>
+</html>
